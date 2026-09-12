@@ -39,14 +39,3 @@ These experiments provide additional evidence and sensitivity analyses beyond th
 | `p0_sanity_gate` | Quick correctness gate for the provisioning model |
 | `toy` | Harness smoke test |
 
-## Pre-Pivot Experiments
-
-These experiments were developed during an earlier research phase and test hypotheses from the original problem formulation. They are included for completeness but are not referenced in the current paper.
-
-| Experiment | Description |
-|------------|-------------|
-| `e0_worked_example` | Accuracy is placement-dependent at equal SLO |
-| `e1_substrate` | Star vs Delta topology-class metrics |
-| `e2_accuracy_coupling` | Variant ladders, Pareto frontiers, accuracy spread |
-| `e3_planner` | MILP oracle and heuristic vs baselines |
-| `e4_dynamics` | Slice lifetime and churn, validity horizons |
