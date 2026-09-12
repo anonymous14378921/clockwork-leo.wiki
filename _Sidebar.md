@@ -2,8 +2,8 @@
 
 - [[Home]]
 - [[1. System Model]]
-- [[Castor]]
-- [[Pollux]]
-- [[Experiments]]
-- [[Reproducibility]]
-- [[HyperDrive Baseline]]
+- [[2. Castor]]
+- [[3. Pollux]]
+- [[4. Experiments]]
+- [[5. Reproducibility]]
+- [[6. HyperDrive Baseline]]
