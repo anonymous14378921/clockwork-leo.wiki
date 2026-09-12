@@ -1,7 +1,7 @@
 **Clockwork**
 
 - [[Home]]
-- [[System Model]]
+- [[1. System Model]]
 - [[Castor]]
 - [[Pollux]]
 - [[Experiments]]
