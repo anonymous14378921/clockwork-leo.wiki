@@ -2,6 +2,10 @@
 
 Pollux uses Castor to generate candidate provisioning states and connects them across constellation snapshots into a cyclic provisioning schedule $\Gamma$. Selecting the minimum-cost state at each snapshot can require frequent reprovisioning. Pollux instead accounts for both provisioning and reprovisioning costs in the cyclic objective (Eq. 6 in the [System Model](System-Model)), allowing it to retain a more expensive state when doing so reduces total scheduling cost.
 
+<img src="images/pollux.png" width="550">
+
+The figure shows Pollux operating over three consecutive snapshots. At each snapshot, Castor generates candidate provisioning states (layered graphs at the bottom). Pollux decides whether to keep the current state to avoid reprovisioning cost, or switch to a new state to meet the SLO or reduce provisioning cost. The dynamic program optimizes this sequence over the full planning cycle.
+
 ## Candidate Pool
 
 Pollux calls Castor at each snapshot and combines its returned state pools into a cycle-wide pool $\mathcal{P}$. For each state, it also includes a variant with only the active planes hosting components, allowing unused access planes to be released.
