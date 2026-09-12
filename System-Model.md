@@ -2,7 +2,312 @@
 
 This page provides a standalone reference for the Clockwork system model. It covers the orbital mechanics underlying the simulation, the paper's formal provisioning model (Eqs. 1–6), and the evaluation configuration. Every equation here either appears in the paper or is implemented in the codebase; nothing is invented.
 
-## Notation
+The presentation builds from first principles: a single satellite, then an orbital plane, then a full constellation, then the service and provisioning model on top.
+
+## 1. A Single Satellite
+
+### 1.1 Circular Orbit
+
+A satellite in a circular orbit at altitude $h$ above Earth has orbital radius:
+
+$$a = R_E + h$$
+
+Its angular rate around the Earth (mean motion) is:
+
+$$n = \sqrt{\frac{\mu}{a^3}} \quad \text{[rad/s]}$$
+
+The satellite's angular position along its orbit at time $t$ is the **argument of latitude**:
+
+$$u(t) = u_0 + n t$$
+
+where $u_0$ is the argument of latitude at epoch ($t = 0$).
+
+> **Suggested figure:** A single circular orbit around Earth. Show the orbital plane, the satellite at position $\mathbf{r}(t)$, the argument of latitude $u$ measured from the ascending node, the inclination $i$ relative to the equatorial plane, and the RAAN $\Omega$ measured in the equatorial plane from the vernal equinox.
+
+### 1.2 Position in the Inertial Frame
+
+The satellite's position vector $\mathbf{r}(t)$ in the Earth-centered inertial (ECI) frame is determined by its argument of latitude $u$, the right ascension of the ascending node $\Omega$, and the orbital inclination $i$:
+
+$$\mathbf{r}(t) = a \begin{pmatrix} \cos u \cos \Omega - \sin u \cos i \sin \Omega \\ \cos u \sin \Omega + \sin u \cos i \cos \Omega \\ \sin u \sin i \end{pmatrix}$$
+
+This is the standard rotation from the perifocal frame for a circular orbit with argument of perigee $\omega = 0$.
+
+**Code:** `src/substrate/walker.py` — `Walker.position(p, s, t)`.
+
+### 1.3 Earth Rotation and Ground Subpoint
+
+The area of interest (AoI) is fixed to the rotating Earth. To determine which satellites are above the AoI at time $t$, positions are transformed from ECI to the Earth-centered Earth-fixed (ECEF) frame by rotating around the $z$-axis:
+
+$$\mathbf{r}_\mathrm{ECEF}(t) = R_z(-\omega_E t) \, \mathbf{r}_\mathrm{ECI}(t)$$
+
+where $\omega_E = 7.2921159 \times 10^{-5}$ rad/s is Earth's sidereal rotation rate, and:
+
+$$R_z(\theta) = \begin{pmatrix} \cos\theta & -\sin\theta & 0 \\ \sin\theta & \cos\theta & 0 \\ 0 & 0 & 1 \end{pmatrix}$$
+
+The sub-satellite point is the projection onto Earth's surface:
+
+$$\mathrm{lat} = \arcsin\left(\frac{z}{|\mathbf{r}|}\right), \qquad \mathrm{lon} = \mathrm{atan2}(y, x) - \omega_E t$$
+
+The longitude subtraction converts inertial longitude to geographic longitude.
+
+**Code:** `src/substrate/dynamics.py` — `ground_subpoint()`; `src/substrate/visibility.py` — `sat_ecef_km()`.
+
+## 2. An Orbital Plane
+
+An orbital plane contains $N_y$ satellites evenly spaced in argument of latitude. Satellite $s \in \{0, \ldots, N_y - 1\}$ in plane $p$ has initial argument of latitude:
+
+$$u_0(p, s) = \frac{2\pi s}{N_y} + \frac{2\pi F p}{N_x N_y}$$
+
+where $F$ is the Walker phasing factor (controls the relative offset between planes).
+
+### 2.1 Intra-Plane Links
+
+Adjacent satellites in a plane are connected by inter-satellite links (ISLs), forming a ring. The chord distance between neighbors is:
+
+$$d_\mathrm{intra} = 2a \sin\left(\frac{\pi}{N_y}\right)$$
+
+> **Suggested figure:** A single orbital plane as a ring of $N_y$ satellites. Show the intra-plane ISL links forming a ring, label two adjacent satellites with the chord distance $d_\mathrm{intra}$, and indicate the argument of latitude spacing $2\pi / N_y$.
+
+**Code:** `src/substrate/walker.py` — `Walker.intra_plane_hop_km()`.
+
+## 3. The Constellation
+
+### 3.1 Walker Parameterization
+
+A Walker constellation is a set of $N_x$ orbital planes, each containing $N_y$ satellites, at a common altitude $h$ and inclination $i$. The planes are spread in right ascension of the ascending node (RAAN):
+
+$$\Omega(p) = \frac{\Omega_\mathrm{span} \cdot p}{N_x}, \qquad p = 0, \ldots, N_x - 1$$
+
+The RAAN spread $\Omega_\mathrm{span}$ determines the constellation topology.
+
+### 3.2 Star and Delta Topologies
+
+| | Star (Type I) | Delta (Type II) |
+|---|---|---|
+| RAAN spread $\Omega_\mathrm{span}$ | $\pi$ | $2\pi$ |
+| Topology | Cylinder with counter-rotating seam | Torus (no seam) |
+| Coverage | Full latitude | Capped at inclination |
+
+### 3.3 Inter-Plane Links and the Seam
+
+Adjacent planes are connected by ISLs between same-index satellites: $(p, s) \leftrightarrow ((p+1) \bmod N_x, s)$. The chord distance at the equator is:
+
+$$d_\mathrm{inter} = 2a \sin\left(\frac{\Delta\Omega}{2}\right), \qquad \Delta\Omega = \frac{\Omega_\mathrm{span}}{N_x}$$
+
+**Star topology exception:** the link between plane $N_x - 1$ and plane $0$ is dropped. These planes are separated by the full RAAN spread and counter-rotate, making a permanent link impractical. This creates a **seam** — a gap in the +Grid that forces cross-seam paths through the long way around.
+
+**Delta topology:** wraps around (torus). No seam.
+
+Each satellite thus has four ISL neighbors: two intra-plane and two inter-plane (except at the Star seam).
+
+> **Suggested figure:** Side-by-side comparison of Star and Delta topologies. Star as a cylinder with the seam marked between the first and last plane. Delta as a torus with full wrap. Show the +Grid link pattern on both. Highlight a cross-seam path on the Star to illustrate the detour.
+
+### 3.4 ISL Propagation
+
+ISL propagation time is the Euclidean distance divided by the speed of light (laser ISL, vacuum propagation):
+
+$$d_t(s, s') = \frac{|\mathbf{r}_s(t) - \mathbf{r}_{s'}(t)|}{c}$$
+
+Shortest paths on the ISL graph are computed by Dijkstra with propagation time as edge weight. The ISL transmission rate is $r_\mathrm{ISL}$.
+
+**Code:** `src/substrate/walker.py` — `hop_ms()`, `links()`; `src/substrate/graph.py` — `build_graph()`, `shortest_path_ms()`.
+
+### 3.5 Repeat-Ground-Track Altitude
+
+Clockwork places each shell at an altitude where the constellation returns to the same ground-track geometry after one sidereal day $T = 86{,}164.0905$ s. For a shell completing $R$ revolutions per sidereal day, the orbital period is $T/R$ and the altitude follows from Kepler's third law:
+
+$$a = \left(\frac{\mu (T/R)^2}{4\pi^2}\right)^{1/3}, \qquad h = a - R_E$$
+
+This periodicity is the foundation of Clockwork: the provisioning problem repeats every sidereal day, so a cyclic schedule suffices.
+
+**Code:** `src/lab/cycle.py` — `repeat_track_altitude_km()`.
+
+### 3.6 Planning Cycle
+
+The planning cycle is one sidereal day. The cycle is discretized into $N$ evenly spaced snapshots:
+
+$$t_j = \frac{(j-1) \cdot T}{N}, \qquad j = 1, \ldots, N$$
+
+**Code:** `src/lab/cycle.py` — `epochs()`, `grid()`.
+
+## 4. Visibility and Access
+
+### 4.1 Ground Point
+
+The AoI is represented as an Earth-fixed point at geodetic latitude $\varphi$ and longitude $\lambda$. Its ECEF position on the spherical Earth is:
+
+$$\mathbf{g} = R_E \begin{pmatrix} \cos\varphi \cos\lambda \\ \cos\varphi \sin\lambda \\ \sin\varphi \end{pmatrix}$$
+
+### 4.2 Elevation Angle
+
+The elevation of satellite $s$ above the ground point's local horizon:
+
+$$\varepsilon = \arcsin\left(\frac{\mathbf{d} \cdot \hat{\mathbf{u}}}{|\mathbf{d}|}\right)$$
+
+where $\mathbf{d} = \mathbf{r}_s^\mathrm{ECEF} - \mathbf{g}$ is the ground-to-satellite vector and $\hat{\mathbf{u}} = \mathbf{g}/|\mathbf{g}|$ is the local up direction (radial from Earth's center).
+
+> **Suggested figure:** Cross-section showing the AoI ground point, the local horizon, the elevation angle $\varepsilon$ to a satellite, the slant range $|\mathbf{d}|$, and the minimum elevation cone at $\varepsilon_\mathrm{min}$.
+
+### 4.3 Visible Set and Access Latency
+
+A satellite $s$ of shell $k$ is **visible** from AoI $A$ at time $t$ when $\varepsilon \geq \varepsilon_\mathrm{min}$:
+
+$$\mathcal{V}_k(A, t) = \{s \in \mathcal{S}_k : \varepsilon_t(A, s) \geq \varepsilon_\mathrm{min}\}$$
+
+**Access latency** (slant range divided by speed of light):
+
+$$\alpha_t(A, s) = \frac{|\mathbf{r}_s^\mathrm{ECEF}(t) - \mathbf{g}|}{c}$$
+
+**Code:** `src/substrate/visibility.py` — `elevation_deg()`, `access()`.
+
+## 5. Service Model
+
+### 5.1 Workflow
+
+A service request consists of an AoI $A$, a compound AI workflow $\mathcal{C} = (c_1, \ldots, c_m)$, and a latency SLO $\delta$.
+
+Each component $c_i$ has:
+- **Demand** $\rho_i$: fraction of normalized satellite capacity ($\kappa_s = 1$ for all satellites)
+- **Execution latency** $\ell_i(\tau)$: wall-clock time on hardware class $\tau$; $\ell_i(\tau) = \infty$ for incompatible hardware
+- **Output size** $b_i$: payload transmitted to the next component
+
+The input payload is $b_0$.
+
+**Code:** `src/lab/workflow.py`, `src/lab/profiles.py`.
+
+### 5.2 Hardware
+
+Each satellite $s$ has a hardware class $\tau_s$ drawn from a finite set of device classes (e.g., CPU, small accelerator, large accelerator). Different classes offer different execution latencies for each component and carry different provisioning cost rates.
+
+### 5.3 Provider
+
+A provider operates one or more Walker shells $\mathcal{K}$. Each shell $k \in \mathcal{K}$ has satellites $\mathcal{S}_k$ organized into planes $\mathcal{P}_k$. Each satellite $s$ belongs to a plane $p(s)$, has hardware class $\tau_s$, and capacity $\kappa_s$.
+
+> **Example: evaluation configuration.**
+>
+> The evaluation uses two shells:
+>
+> | | Star | Delta |
+> |---|---|---|
+> | Configuration | $12 \times 16$, 561 km, $87°$ | $12 \times 16$, 888 km, $53°$ |
+> | Revolutions per sidereal day | 15 | 14 |
+> | CPU satellites | 168 | 179 |
+> | Small accelerator satellites | 20 | 12 |
+> | Large accelerator satellites | 4 | 1 |
+>
+> Star: 3 planes carry 4 small accelerators each; 2 planes carry 4 small + 2 large each. Delta: 3 planes carry 3 small accelerators each; 1 plane carries 3 small + 1 large. Remaining planes are CPU-only.
+>
+> The reference workflow is a wildfire monitoring pipeline with three components (detector, classifier, LLM). Execution profiles are measured at batch-1 median wall-clock latency on representative hardware:
+>
+> | Component | $\rho_i$ | $b_i$ (MB) | CPU (ms) | Small acc. (ms) | Large acc. (ms) |
+> |-----------|----------|-----------|---------|----------------|----------------|
+> | Detector | 0.50 | 2.80 | 90.1 | 96.6 | 9.0 |
+> | Classifier | 0.25 | 0.04 | 18.7 | 24.6 | 2.1 |
+> | LLM | 0.75 | 0.01 | n/a | 900 | 117 |
+>
+> Input payload: $b_0 = 8$ MB. Network: $r_\mathrm{ISL} = 100$ Gbps, $r_\mathrm{down} = 1$ Gbps, $\varepsilon_\mathrm{min} = 25°$. AoI: $48°$N, $16°$E. Default SLO: $\delta = 300$ ms.
+
+## 6. Provisioning State and Feasibility (Paper Eqs. 1–5)
+
+### 6.1 Provisioning State (Eq. 1)
+
+$$q = (k, \pi, \mathcal{Y}), \qquad \pi : \mathcal{C} \to \mathcal{S}_k, \qquad \mathcal{Y} \subseteq \mathcal{P}_k$$
+
+- $k$: shell
+- $\pi$: component-to-satellite mapping ($s_i = \pi(c_i)$)
+- $\mathcal{Y}$: set of active planes
+
+> **Suggested figure:** A provisioning state diagram. Show a chain of components $c_1 \to c_2 \to c_3$ placed on satellites across two orbital planes, with an ingress satellite $s_0$ receiving the image and an egress satellite $s_{m+1}$ delivering the result to the ground. Label the ISL hops, transfer latencies, and access latency.
+
+### 6.2 Provisioning Cost Rate (Eq. 2)
+
+$$C(q) = \sum_{p \in \mathcal{Y}} \phi_p + \sum_{s \in \mathcal{U}(q)} \chi(\tau_s)$$
+
+- $\mathcal{U}(q)$: set of distinct satellites hosting at least one component (charged once even with colocation)
+- $\phi_p$: plane activation cost rate
+- $\chi(\tau_s)$: satellite cost rate, determined by hardware class
+
+> **Example: evaluation cost rates.** $\phi_p = 5$ units/hr for all planes. $\chi$: CPU = 1, small accelerator = 4, large accelerator = 10 units/hr.
+
+### 6.3 Placement Constraints (Eq. 3)
+
+$$\begin{aligned}
+p(s_i) &\in \mathcal{Y} && \forall\, i = 1, \ldots, m \\
+\ell_i(\tau_{s_i}) &< \infty && \forall\, i = 1, \ldots, m \\
+\sum_{i : s_i = s} \rho_i &\leq \kappa_s && \forall\, s \in \mathcal{S}_k \\
+s_0, s_{m+1} &\in \mathcal{V}_k(A, t) \\
+p(s_0), p(s_{m+1}) &\in \mathcal{Y}
+\end{aligned}$$
+
+where $s_0$ is the ingress satellite and $s_{m+1}$ is the egress satellite.
+
+### 6.4 Transfer Latency
+
+Between consecutive components $c_i$ and $c_{i+1}$ placed on satellites $s_i$ and $s_{i+1}$:
+
+$$T_{i,t}(s_i, s_{i+1}) = \begin{cases} 0 & \text{if } s_i = s_{i+1} \\ d_t(s_i, s_{i+1}) + b_i / r_\mathrm{ISL} & \text{otherwise} \end{cases}$$
+
+### 6.5 End-to-End Latency (Eq. 4)
+
+$$L_t(q, s_0, s_{m+1}) = \sum_{i=1}^{m} \ell_i(\tau_{s_i}) + \sum_{i=0}^{m-1} T_{i,t}(s_i, s_{i+1}) + d_t(s_m, s_{m+1}) + \frac{b_m}{r_\mathrm{down}} + \alpha_t(A, s_{m+1})$$
+
+where $r_\mathrm{down} \leq r_\mathrm{ISL}$ is the downlink rate.
+
+### 6.6 Feasible Set and Per-Snapshot Objective (Eq. 5)
+
+$\mathcal{Q}_t$: the set of states $q$ for which there exists a visible ingress-egress pair $(s_0, s_{m+1})$ satisfying the placement constraints and $L_t \leq \delta$.
+
+$$q_t^\star \in \arg\min_{q \in \mathcal{Q}_t} C(q)$$
+
+## 7. Cyclic Provisioning Schedule (Paper Eq. 6)
+
+Snapshots $0 = t_1 < \cdots < t_N < T$, with $t_{N+1} = T$ and $\Delta_j = t_{j+1} - t_j$.
+
+A schedule $\Gamma = (q_1, \ldots, q_N)$ assigns a provisioning state to each snapshot, with cyclic wrap $q_{N+1} = q_1$.
+
+**Reprovision indicator:**
+
+$R(q, q') = 1$ when the transition incurs reprovisioning (component placement changes or a new plane is activated). Deactivation and release to $\varnothing$ are free. $C(\varnothing) = 0$.
+
+**Cyclic objective:**
+
+$$\Gamma^\star \in \arg\min_\Gamma \sum_{j=1}^{N} C(q_j) \Delta_j + \lambda \sum_{j=1}^{N} R(q_j, q_{j+1})$$
+
+subject to:
+- $q_j \in \mathcal{Q}_{t_j}$ when $\mathcal{Q}_{t_j} \neq \varnothing$ (serviceable snapshot)
+- $q_j \in \mathcal{Q} \cup \{\varnothing\}$ when $\mathcal{Q}_{t_j} = \varnothing$ (unserviceable snapshot)
+- $q_{N+1} = q_1$ (cyclic boundary)
+
+> **Example: evaluation parameters.** Reprovisioning cost $\lambda = 5$ units. Release cost = 0. Pollux uses $N = 1{,}440$ snapshots (60 s resolution) with 3 seeded hardware assignments. Castor uses $N = 8$ snapshots with 10 seeded hardware assignments and cost-rate margin $\eta = 5$ units/hr.
+
+## 8. Assumptions
+
+1. Stateless workflow executions; no mutable state across requests.
+2. Provider pre-stages software and model artifacts before scheduled use.
+3. Fixed ISL connections; variable propagation latency with orbital motion.
+4. Fixed transmission rates; signal degradation and link failures omitted.
+5. Uncongested ISLs with pipelined forwarding (payload serialized once per transfer).
+6. Shells not connected by ISLs (one shell per provisioning state).
+7. Satellites in inactive planes may still forward ISL traffic.
+8. AoI represented by a fixed ground point (also the ground station).
+9. $r_\mathrm{down} \leq r_\mathrm{ISL}$.
+10. Feasibility evaluated at snapshot times only; not guaranteed between snapshots.
+11. Circular two-body motion with Earth rotation; drag and J2 perturbations omitted.
+12. Seeded hardware assignments preserve shell-level counts and per-plane configurations.
+
+## 9. Physical Constants
+
+All constants are defined in `constants/constants.yaml` with provenance tags.
+
+| Symbol | Value | Provenance |
+|--------|-------|-----------|
+| $\mu$ | $3.986 \times 10^{14}$ m³/s² | spec |
+| $R_E$ | 6,371 km | spec |
+| $c$ | $2.998 \times 10^8$ m/s | spec |
+| $\omega_E$ | $7.2921159 \times 10^{-5}$ rad/s | spec (IERS) |
+| $T$ (sidereal day) | 86,164.0905 s | spec |
+
+## 10. Notation
 
 | Symbol | Meaning |
 |--------|---------|
@@ -59,317 +364,8 @@ This page provides a standalone reference for the Clockwork system model. It cov
 | $R(q, q')$ | Reprovision indicator |
 | $\lambda$ | Reprovisioning cost |
 | $\eta$ | Castor cost-rate margin |
-| $\sigma$ | Castor label |
 
-## 1. Orbital Substrate
-
-### 1.1 Walker Constellations
-
-A Walker constellation is parameterized by (topology, $h$, $i$, $N_x$, $N_y$, $F$): altitude, inclination, number of planes, satellites per plane, and phasing factor.
-
-Two topology classes:
-
-| | Star (Type I) | Delta (Type II) |
-|---|---|---|
-| RAAN spread $\Omega_\mathrm{span}$ | $\pi$ | $2\pi$ |
-| Topology | Cylinder with counter-rotating seam | Torus (no seam) |
-| Coverage | Full latitude | Capped at inclination |
-
-**Evaluation configuration:** Star $12 \times 16$ at 561 km, $87°$ inclination; Delta $12 \times 16$ at 888 km, $53°$ inclination. Both use phasing $F = 0$.
-
-### 1.2 Satellite Position
-
-Each satellite is identified by plane index $p \in \{0, \ldots, N_x - 1\}$ and slot index $s \in \{0, \ldots, N_y - 1\}$.
-
-**Orbital radius:**
-
-$$a = R_E + h$$
-
-where $R_E = 6{,}371$ km is Earth's mean radius.
-
-**Mean motion:**
-
-$$n = \sqrt{\frac{\mu}{a^3}} \quad \text{[rad/s]}$$
-
-where $\mu = 3.986 \times 10^{14}$ m³/s² is Earth's gravitational parameter.
-
-**Argument of latitude at epoch** ($t = 0$):
-
-$$u_0(p, s) = \frac{2\pi s}{N_y} + \frac{2\pi F p}{N_x N_y}$$
-
-**RAAN of plane $p$:**
-
-$$\Omega(p) = \frac{\Omega_\mathrm{span} \cdot p}{N_x}$$
-
-**ECI position at time $t$:**
-
-The argument of latitude advances as $u(t) = u_0 + n t$. The position vector $\mathbf{r}(t)$ in the Earth-centered inertial (ECI) frame is:
-
-$$\mathbf{r}(t) = a \begin{pmatrix} \cos u \cos \Omega - \sin u \cos i \sin \Omega \\ \cos u \sin \Omega + \sin u \cos i \cos \Omega \\ \sin u \sin i \end{pmatrix}$$
-
-where $i$ is the orbital inclination. This is a standard rotation from the perifocal frame for a circular orbit with argument of perigee $\omega = 0$.
-
-**Code:** `src/substrate/walker.py` — `Walker.position(p, s, t)`.
-
-### 1.3 Earth Rotation and Ground Subpoint
-
-The AoI is fixed to the rotating Earth. To determine which satellites are above the AoI at time $t$, satellite positions are transformed from ECI to the Earth-centered Earth-fixed (ECEF) frame by rotating around the $z$-axis:
-
-$$\mathbf{r}_\mathrm{ECEF}(t) = R_z(-\omega_E t) \, \mathbf{r}_\mathrm{ECI}(t)$$
-
-where $\omega_E = 7.2921159 \times 10^{-5}$ rad/s is Earth's sidereal rotation rate, and:
-
-$$R_z(\theta) = \begin{pmatrix} \cos\theta & -\sin\theta & 0 \\ \sin\theta & \cos\theta & 0 \\ 0 & 0 & 1 \end{pmatrix}$$
-
-The sub-satellite point is the projection onto Earth's surface:
-
-$$\mathrm{lat} = \arcsin\left(\frac{z}{|\mathbf{r}|}\right), \qquad \mathrm{lon} = \mathrm{atan2}(y, x) - \omega_E t$$
-
-(The longitude subtraction applies Earth rotation to convert inertial longitude to geographic longitude.)
-
-**Code:** `src/substrate/dynamics.py` — `ground_subpoint()`; `src/substrate/visibility.py` — `sat_ecef_km()`.
-
-### 1.4 Repeat-Ground-Track Altitude
-
-Both shells are placed at altitudes where the constellation returns to the same ground-track geometry after one sidereal day $T = 86{,}164.0905$ s. For a shell completing $R$ revolutions per sidereal day, the orbital period is $T/R$ and the altitude follows from Kepler's third law:
-
-$$a = \left(\frac{\mu (T/R)^2}{4\pi^2}\right)^{1/3}, \qquad h = a - R_E$$
-
-| Shell | Revolutions $R$ | Altitude $h$ |
-|-------|-----------------|-------------|
-| Star | 15 | 561 km |
-| Delta | 14 | 888 km |
-
-This periodicity is the foundation of Clockwork: the provisioning problem repeats every sidereal day, so a cyclic schedule suffices.
-
-**Code:** `src/lab/cycle.py` — `repeat_track_altitude_km()`.
-
-### 1.5 Planning Cycle
-
-The planning cycle is one sidereal day. The cycle is discretized into $N$ evenly spaced snapshots:
-
-$$t_j = \frac{(j-1) \cdot T}{N}, \qquad j = 1, \ldots, N$$
-
-The default evaluation uses $N = 1{,}440$ snapshots for Pollux (60 s resolution) and $N = 8$ for Castor (per-snapshot evaluation, repeated with 10 seeded hardware assignments).
-
-**Code:** `src/lab/cycle.py` — `epochs()`, `grid()`.
-
-## 2. ISL Topology
-
-### 2.1 +Grid Links
-
-Each satellite connects to four neighbors via inter-satellite links (ISLs):
-- **2 intra-plane:** $(p, s) \leftrightarrow (p, (s \pm 1) \bmod N_y)$
-- **2 inter-plane:** $(p, s) \leftrightarrow ((p \pm 1) \bmod N_x, s)$
-
-**Star topology exception:** the link between plane $N_x - 1$ and plane 0 is dropped (the seam). These planes counter-rotate, making a permanent link impractical.
-
-**Delta topology:** wraps around (torus), no seam.
-
-### 2.2 Hop Distances
-
-Analytic chord distances between adjacent satellites:
-
-**Intra-plane:**
-
-$$d_\mathrm{intra} = 2a \sin\left(\frac{\pi}{N_y}\right)$$
-
-**Inter-plane at equator:**
-
-$$d_\mathrm{inter} = 2a \sin\left(\frac{\Delta\Omega}{2}\right), \qquad \Delta\Omega = \frac{\Omega_\mathrm{span}}{N_x}$$
-
-### 2.3 ISL Propagation
-
-ISL propagation time is the Euclidean distance divided by the speed of light (laser ISL, vacuum):
-
-$$d_t(s, s') = \frac{|\mathbf{r}_s(t) - \mathbf{r}_{s'}(t)|}{c} \quad \text{[s]}$$
-
-where $c = 2.998 \times 10^8$ m/s. Shortest paths are computed by Dijkstra on the weighted graph with propagation time as edge weight.
-
-**ISL transmission rate:** $r_\mathrm{ISL} = 100$ Gbps.
-
-**Code:** `src/substrate/walker.py` — `hop_ms()`, `links()`; `src/substrate/graph.py` — `build_graph()`, `shortest_path_ms()`.
-
-## 3. Visibility and Access
-
-### 3.1 Ground Point
-
-The AoI is represented as an Earth-fixed point at latitude $\varphi$, longitude $\lambda$. Its ECEF position is:
-
-$$\mathbf{g} = R_E \begin{pmatrix} \cos\varphi \cos\lambda \\ \cos\varphi \sin\lambda \\ \sin\varphi \end{pmatrix}$$
-
-Default AoI: $48°$N, $16°$E.
-
-### 3.2 Elevation Angle
-
-The elevation of satellite $s$ above the ground point's local horizon:
-
-$$\varepsilon = \arcsin\left(\frac{\mathbf{d} \cdot \hat{\mathbf{u}}}{|\mathbf{d}|}\right)$$
-
-where $\mathbf{d} = \mathbf{r}_s^\mathrm{ECEF} - \mathbf{g}$ is the ground-to-satellite vector and $\hat{\mathbf{u}} = \mathbf{g}/|\mathbf{g}|$ is the local up direction.
-
-### 3.3 Visible Set and Access Latency
-
-A satellite $s$ of shell $k$ is **visible** from AoI $A$ at time $t$ when $\varepsilon \geq \varepsilon_\mathrm{min}$:
-
-$$\mathcal{V}_k(A, t) = \{s \in \mathcal{S}_k : \varepsilon_t(A, s) \geq \varepsilon_\mathrm{min}\}$$
-
-**Minimum elevation:** $\varepsilon_\mathrm{min} = 25°$.
-
-**Access latency** (slant range divided by speed of light):
-
-$$\alpha_t(A, s) = \frac{|\mathbf{r}_s^\mathrm{ECEF}(t) - \mathbf{g}|}{c}$$
-
-**Code:** `src/substrate/visibility.py` — `elevation_deg()`, `access()`.
-
-## 4. Service Model
-
-### 4.1 Workflow
-
-A service request consists of an AoI $A$, a compound AI workflow $\mathcal{C} = (c_1, \ldots, c_m)$, and a latency SLO $\delta$.
-
-Each component $c_i$ has:
-- **Demand** $\rho_i$: fraction of normalized satellite capacity ($\kappa_s = 1$ for all satellites)
-- **Execution latency** $\ell_i(\tau)$: measured wall-clock time on hardware class $\tau$; $\ell_i(\tau) = \infty$ for incompatible hardware
-- **Output size** $b_i$: payload transmitted to the next component
-
-The input payload is $b_0$.
-
-### 4.2 Hardware Classes
-
-| Class | Representative device | Peak compute |
-|-------|----------------------|-------------|
-| CPU | AMD Ryzen 9 7950X | — |
-| Small accelerator | NVIDIA Jetson Orin Nano Super | 67 TOPS INT8 |
-| Large accelerator | NVIDIA GeForce RTX 4090 | 989 TFLOPS FP16 |
-
-### 4.3 Execution Profiles (Evaluation Table II)
-
-Measured batch-1 median wall-clock latencies:
-
-| Component | Model | $\rho_i$ | $b_i$ (MB) | CPU (ms) | Small acc. (ms) | Large acc. (ms) |
-|-----------|-------|----------|-----------|---------|----------------|----------------|
-| Detector | YOLOv8m | 0.50 | 2.80 | 90.1 | 96.6 | 9.0 |
-| Classifier | ResNet-50 | 0.25 | 0.04 | 18.7 | 24.6 | 2.1 |
-| LLM | Qwen2.5-0.5B | 0.75 | 0.01 | n/a | 900 | 117 |
-
-Input: $b_0 = 8$ MB image. LLM latency on small accelerator derived from measured decoding throughput. LLM unavailable on CPU in supplied profiles.
-
-**Code:** `src/lab/profiles.py`, `ladders/yolo_coco.yaml`.
-
-## 5. Provisioning State and Feasibility (Paper Eqs. 1–5)
-
-### 5.1 Provisioning State (Eq. 1)
-
-$$q = (k, \pi, \mathcal{Y}), \qquad \pi : \mathcal{C} \to \mathcal{S}_k, \qquad \mathcal{Y} \subseteq \mathcal{P}_k$$
-
-- $k$: shell
-- $\pi$: component-to-satellite mapping ($s_i = \pi(c_i)$)
-- $\mathcal{Y}$: set of active planes
-
-### 5.2 Provisioning Cost Rate (Eq. 2)
-
-$$C(q) = \sum_{p \in \mathcal{Y}} \phi_p + \sum_{s \in \mathcal{U}(q)} \chi(\tau_s)$$
-
-- $\mathcal{U}(q)$: set of distinct satellites hosting at least one component (charged once even with colocation)
-- $\phi_p$: plane activation rate ($\phi_p = 5$ units/hr for all planes)
-- $\chi(\tau_s)$: satellite cost rate by hardware class (CPU = 1, small acc. = 4, large acc. = 10 units/hr)
-
-### 5.3 Placement Constraints (Eq. 3)
-
-$$\begin{aligned}
-p(s_i) &\in \mathcal{Y} && \forall\, i = 1, \ldots, m \\
-\ell_i(\tau_{s_i}) &< \infty && \forall\, i = 1, \ldots, m \\
-\sum_{i : s_i = s} \rho_i &\leq \kappa_s && \forall\, s \in \mathcal{S}_k \\
-s_0, s_{m+1} &\in \mathcal{V}_k(A, t) \\
-p(s_0), p(s_{m+1}) &\in \mathcal{Y}
-\end{aligned}$$
-
-where $s_0$ is the ingress satellite and $s_{m+1}$ is the egress satellite.
-
-### 5.4 Transfer Latency
-
-Between consecutive components $c_i$ and $c_{i+1}$ placed on $s_i$ and $s_{i+1}$:
-
-$$T_{i,t}(s_i, s_{i+1}) = \begin{cases} 0 & \text{if } s_i = s_{i+1} \\ d_t(s_i, s_{i+1}) + b_i / r_\mathrm{ISL} & \text{otherwise} \end{cases}$$
-
-### 5.5 End-to-End Latency (Eq. 4)
-
-$$L_t(q, s_0, s_{m+1}) = \sum_{i=1}^{m} \ell_i(\tau_{s_i}) + \sum_{i=0}^{m-1} T_{i,t}(s_i, s_{i+1}) + d_t(s_m, s_{m+1}) + \frac{b_m}{r_\mathrm{down}} + \alpha_t(A, s_{m+1})$$
-
-where $r_\mathrm{down} = 1$ Gbps (downlink rate, $r_\mathrm{down} \leq r_\mathrm{ISL}$).
-
-### 5.6 Feasible Set and Per-Snapshot Objective (Eq. 5)
-
-$\mathcal{Q}_t$: the set of states $q$ for which there exists a visible ingress-egress pair $(s_0, s_{m+1})$ satisfying the placement constraints and $L_t \leq \delta$.
-
-$$q_t^\star \in \arg\min_{q \in \mathcal{Q}_t} C(q)$$
-
-## 6. Cyclic Provisioning Schedule (Paper Eq. 6)
-
-Snapshots $0 = t_1 < \cdots < t_N < T$, with $t_{N+1} = T$ and $\Delta_j = t_{j+1} - t_j$.
-
-A schedule $\Gamma = (q_1, \ldots, q_N)$ assigns a state to each snapshot, with cyclic wrap $q_{N+1} = q_1$.
-
-**Reprovision indicator:**
-
-$R(q, q') = 1$ when the transition incurs reprovisioning (component placement changes or a new plane is activated). Deactivation and release to $\varnothing$ are free. $C(\varnothing) = 0$.
-
-**Cyclic objective:**
-
-$$\Gamma^\star \in \arg\min_\Gamma \sum_{j=1}^{N} C(q_j) \Delta_j + \lambda \sum_{j=1}^{N} R(q_j, q_{j+1})$$
-
-subject to:
-- $q_j \in \mathcal{Q}_{t_j}$ when $\mathcal{Q}_{t_j} \neq \varnothing$ (serviceable snapshot)
-- $q_j \in \mathcal{Q} \cup \{\varnothing\}$ when $\mathcal{Q}_{t_j} = \varnothing$ (unserviceable snapshot)
-- $q_{N+1} = q_1$ (cyclic boundary)
-
-**Default parameters:** $\lambda = 5$ units, release cost = 0.
-
-## 7. Fleet Composition (Evaluation)
-
-| | Star | Delta |
-|---|---|---|
-| CPU satellites | 168 | 179 |
-| Small accelerator satellites | 20 | 12 |
-| Large accelerator satellites | 4 | 1 |
-| **Total** | **192** | **192** |
-
-**Star distribution:** 3 planes carry 4 small accelerators each; 2 planes carry 4 small + 2 large accelerators each. Remaining planes are CPU-only.
-
-**Delta distribution:** 3 planes carry 3 small accelerators each; 1 plane carries 3 small + 1 large accelerator. Remaining planes are CPU-only.
-
-## 8. Assumptions
-
-1. Stateless workflow executions; no mutable state across requests.
-2. Provider pre-stages software and model artifacts before scheduled use.
-3. Fixed ISL connections; variable propagation latency with orbital motion.
-4. Fixed transmission rates; signal degradation and link failures omitted.
-5. Uncongested ISLs with pipelined forwarding (payload serialized once per transfer).
-6. Shells not connected by ISLs (one shell per provisioning state).
-7. Satellites in inactive planes may still forward ISL traffic.
-8. AoI represented by a fixed ground point (also the ground station).
-9. $r_\mathrm{down} \leq r_\mathrm{ISL}$.
-10. Feasibility evaluated at snapshot times only; not guaranteed between snapshots.
-11. Circular two-body motion with Earth rotation; drag and J2 perturbations omitted.
-12. Seeded hardware assignments preserve shell-level counts and per-plane configurations.
-
-## 9. Physical Constants
-
-All constants are defined in `constants/constants.yaml` with provenance tags.
-
-| Symbol | Value | Provenance |
-|--------|-------|-----------|
-| $\mu$ | $3.986 \times 10^{14}$ m³/s² | spec |
-| $R_E$ | 6,371 km | spec |
-| $c$ | $2.998 \times 10^8$ m/s | spec |
-| $\omega_E$ | $7.2921159 \times 10^{-5}$ rad/s | spec (IERS) |
-| $T$ (sidereal day) | 86,164.0905 s | spec |
-| $r_\mathrm{ISL}$ | 100 Gbps | paper (SpaceMoE) |
-| $r_\mathrm{down}$ | 1 Gbps | estimate |
-| $\varepsilon_\mathrm{min}$ | 25° | estimate |
-
-## 10. Code–Math Reference
+## 11. Code–Math Reference
 
 | Symbol | Code location | Code name |
 |--------|--------------|-----------|
@@ -378,6 +374,8 @@ All constants are defined in `constants/constants.yaml` with provenance tags.
 | $u_0$ | `substrate/walker.py` | `Walker._u0()` |
 | $\Omega$ | `substrate/walker.py` | `Walker._raan()` |
 | $\mathbf{r}(t)$ | `substrate/walker.py` | `Walker.position()` |
+| $d_\mathrm{intra}$ | `substrate/walker.py` | `Walker.intra_plane_hop_km()` |
+| $d_\mathrm{inter}$ | `substrate/walker.py` | `Walker.inter_plane_equator_hop_km()` |
 | $\omega_E$ | `substrate/dynamics.py` | `omega_earth()` |
 | $\mathbf{r}_\mathrm{ECEF}$ | `substrate/visibility.py` | `sat_ecef_km()` |
 | $\mathbf{g}$ | `substrate/visibility.py` | `ground_point_ecef_km()` |
@@ -390,7 +388,7 @@ All constants are defined in `constants/constants.yaml` with provenance tags.
 | $h$ (repeat-track) | `lab/cycle.py` | `repeat_track_altitude_km()` |
 | $q = (k, \pi, \mathcal{Y})$ | `lab/calendar.py` | `State(compute, planes)` |
 | $C(q)$ | `lab/calendar.py` | `rate_of()` |
-| $L_t$ | `lab/provision_milp.py` | `evaluate()` |
+| $L_t$ | `lab/placement.py` | `evaluate()` |
 | $\ell_i(\tau)$ | `lab/profiles.py` | `exec_ms_per_image()` |
 | $R(q, q')$ | `lab/calendar.py` | `is_reprovision()` |
 | $\Gamma$ | `lab/calendar.py` | `Calendar` |
