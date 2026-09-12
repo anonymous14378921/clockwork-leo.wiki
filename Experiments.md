@@ -8,27 +8,54 @@ Clockwork is evaluated through trace-driven simulation. Castor and Pollux execut
 
 ### What a Single Snapshot Looks Like
 
-At each snapshot time $t_j$, the simulation computes a complete view of the constellation relative to the AoI. The following example shows what this view contains for one snapshot at $t = 5{,}400$ s (90 minutes into the cycle) using the Star shell:
+At each snapshot time $t_j$, the simulation computes a complete view of the constellation relative to the AoI. The following is a literal trace from the codebase at $t = 5{,}400$ s (90 minutes into the cycle), showing what the Star shell looks like to Castor at one planning instant.
+
+**Constellation state:**
 
 ```
-Snapshot at t = 5400.0 s
-  Shell: Star (12×16, 561 km, 87°)
-  AoI:   48°N, 16°E
-
-  Satellite positions:  192 ECI vectors computed from Walker equations
-  ISL graph:            352 edges (+Grid, seam dropped between P0 and P11)
-  Visible satellites:   14 above 25° elevation (planes P2, P3, P4, P5)
-  Access latencies:     1.9–3.8 ms (slant range / c)
-
-  Castor candidates:    14 visible + 4 accelerator-equipped
-                        + 2×K nearest CPU per candidate → 38 unique satellites
-  Castor output:        3 nondominated states within η = 5 of minimum cost
-    State 1: cost 16, latency 247 ms, planes {P3, P4}
-    State 2: cost 21, latency 198 ms, planes {P2, P3, P4}
-    State 3: cost 11, latency 289 ms, planes {P3}
+Time:        t = 5400.0 s (90 min into the planning cycle)
+Shell:       Star (12 planes × 16 sats/plane)
+Altitude:    561.4 km (repeat-ground-track, 15 rev/sidereal day)
+Inclination: 87.0°
+Satellites:  192
+ISL edges:   368 (+Grid, seam dropped between P0 and P11)
 ```
 
-Each state specifies a shell, component placements, and active planes. Ingress and egress satellites are selected from the visible set within the active planes. As the constellation moves, the visible set changes and states that were feasible may become infeasible, which is why Pollux evaluates every candidate state at every snapshot to build the latency table.
+**Satellite positions** (plane 0, first 8 of 16 satellites; ECI coordinates in km):
+
+```
+  sat          x           y           z     sub_lat   sub_lon
+(0, 0)     6446.6      -133.4     -2545.8     -21.5°    -23.7°
+(0, 1)     6931.5         5.9       111.6       0.9°    -22.5°
+(0, 2)     6361.1       144.2      2752.1      23.4°    -21.3°
+(0, 3)     4822.2       260.7      4973.5      45.8°    -19.5°
+(0, 4)     2549.3       337.4      6437.8      68.2°    -15.0°
+(0, 5)     -111.8       362.8      6922.0      86.9°     84.6°
+(0, 6)    -2755.9       332.9      6352.4      66.4°    150.6°
+(0, 7)    -4980.4       252.4      4815.6      44.0°    154.5°
+```
+
+**Visible satellites** from the AoI ($48°$N, $16°$E) above $25°$ elevation:
+
+```
+  sat    plane   elev      slant_km   access_ms   sub_lat   sub_lon
+(2, 3)   P2     50.9°       704.7       2.35       49.6°     11.0°
+(3, 3)   P3     29.3°      1028.8       3.43       51.5°     26.2°
+```
+
+**ISL neighbors** of satellite (2, 3):
+
+```
+neighbor    dist_km    prop_ms   type
+ (1, 3)     1234.0      4.12    inter-plane
+ (2, 2)     2704.9      9.02    intra-plane
+ (2, 4)     2704.9      9.02    intra-plane
+ (3, 3)     1190.5      3.97    inter-plane
+```
+
+**ISL shortest path** from (2, 3) to (3, 3): 3.97 ms propagation, 1 hop (direct inter-plane link).
+
+At this snapshot, only two satellites are visible from the AoI. Their sub-satellite points are near $50°$N — close to the AoI latitude — and their ground longitudes bracket the AoI's $16°$E. The access latencies (2.35 and 3.43 ms) reflect the slant range from the AoI to each satellite. As the constellation moves, new satellites enter the visible set and others leave it, changing which provisioning states are feasible. This is why Pollux evaluates every candidate state at every snapshot across the full cycle.
 
 ### Orbital Substrate
 
@@ -134,22 +161,6 @@ We compare Pollux with the scheduling baselines over one repeat cycle across thr
 
 `just run pK_calendar`
 
-### Scheduling Trace
-
-The Pollux timeline below shows two hours of provisioning decisions for one hardware assignment.
-
-![Pollux timeline](images/pollux-timeline.png)
-
-**(a) Provisioning states over time.**
-- Each row shows one scheduling method. Colored blocks represent provisioning states ($q_i$ labels identify specific component placements and active planes). White gaps indicate released resources. Gray bands mark periods with no feasible candidate.
-- PSM changes state at nearly every snapshot. Reactive retains states longer but still releases during gaps. Pollux holds through gaps and uses only 6 distinct states in this interval.
-
-**(b) Cumulative scheduling cost.**
-- The staircase shape reflects provisioning cost accumulation (slopes) and reprovisioning charges (jumps).
-- Pollux accumulates cost at roughly the same provisioning rate but avoids the frequent jumps that drive PSM and Reactive costs higher.
-
-`just run pO_pollux_timeline`
-
 ### Hardware Availability
 
 We compare Castor with provisioning baselines under four hardware configurations, varying from an accelerator-rich fleet (86 small, 29 large across all 24 planes) to a scarce fleet (10 small, 2 large concentrated in 5 planes).
@@ -193,11 +204,16 @@ We test whether schedule reuse depends on repeat-ground-track orbits by moving t
 
 #### Reprovisioning Cost Sensitivity
 
-We sweep the reprovisioning cost $\lambda$ to measure how it controls the trade-off between schedule stability and provisioning cost.
+We sweep the reprovisioning cost $\lambda$ from 0 to 50 to measure how it controls the trade-off between schedule stability and provisioning cost.
 
-*[Results and figures to be added]*
+![Reprovisioning cost sensitivity](images/lambda-sensitivity.png)
 
-`just run pK_calendar` (switching cost sweep configuration)
+- Increasing $\lambda$ from 0 to 1 reduces mean reprovisionings from 274 to 84, while resource cost increases from 401 to 474.
+- At the default $\lambda = 5$, Pollux performs 62 reprovisionings at resource cost 527.
+- The schedule stabilizes at approximately 56 reprovisionings beyond $\lambda = 10$, placing the default near the point of diminishing returns.
+- SLO attainment remains 84% for every value of $\lambda$.
+
+`just run pK_calendar`
 
 #### Snapshot Granularity Sensitivity
 
@@ -209,11 +225,17 @@ We vary the number of planning snapshots and replay computed schedules on finer 
 
 ### AoI and Shell Selection
 
-We vary the AoI latitude and evaluate the contribution of each shell to coverage and feasibility, showing how Star and Delta provide complementary geographic availability.
+We vary the AoI latitude from $0°$ to $75°$ using identical hardware distributions in both shells, isolating the effect of orbital geometry.
 
-*[Results and figures to be added]*
+![AoI and shell selection](images/aoi-shell-selection.png)
 
-`just run pBC_aoi_portfolio` and `just run pN_aoi_day`
+- Allowing Castor to select either shell serves 93–100% of instances across all latitudes.
+- Star alone serves 75% below $60°$ and reaches 100% at $75°$ (near-polar orbit covers high latitudes).
+- Delta alone serves 83–95% up to $60°$ but drops to 0% at $75°$ (inclination caps coverage at $53°$).
+- Provisioning cost remains between 16 and 21 units across latitudes.
+- The shells provide complementary geographic availability: Star covers polar regions, Delta covers lower latitudes more densely. Castor selects one shell per provisioning state.
+
+`just run pBC_aoi_portfolio`
 
 ### Scalability
 
