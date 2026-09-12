@@ -123,7 +123,7 @@ Input: 8 MB image. Each satellite has normalized capacity 1. Median wall-clock l
 
 We vary the latency SLO from 200 to 2,000 ms using the default fleet and reference AoI. For each SLO, we evaluate eight evenly spaced snapshots across ten seeded hardware assignments (80 instances). We compare Castor with Best Single Plane (BSP), Greedy Composition (GC), and Latency First (LF).
 
-![SLO sweep](images/slo-sweep.png)
+<img src="images/slo-sweep.png" width="500">
 
 **(a) Feasible rate vs SLO.**
 - No method finds a feasible state below 200 ms.
@@ -137,35 +137,35 @@ We vary the latency SLO from 200 to 2,000 ms using the default fleet and referen
 - At 300 ms, Castor serves 75% of instances within 21 units vs 65% for GC, 25% for BSP, and 16% for LF.
 - LF requires 40 units to reach Castor's feasibility of 81%.
 - At 1,500 ms, Castor, GC, and LF all serve 100%, but Castor reaches this within 16 units while LF requires 40.
-- Joint composition improves feasibility under a tight SLO; cost-aware selection avoids unnecessary accelerator cost once the SLO becomes loose.
+- **Insight:** Joint composition improves feasibility under a tight SLO, while cost-aware selection avoids unnecessary accelerator cost once the SLO becomes loose.
 
-`just run pA_slo_sweep`
+`just run slo_sweep`
 
 ### Cycle-Wide Scheduling
 
 We compare Pollux with the scheduling baselines over one repeat cycle across three seeded hardware assignments. All methods use the same Castor candidate pool and reprovisioning cost $\lambda = 5$.
 
-![Calendar scheduling](images/calendar-scheduling.png)
+<img src="images/calendar-scheduling.png" width="500">
 
 **(a) Total scheduling cost.**
 - Pollux reduces total cost by 49% relative to Reactive and 63% relative to Per-Snapshot Minimum (PSM), while preserving the same SLO attainment (84%).
 - Mean cost: Pollux 837, Reactive 1,630, PSM 2,269.
 - Reprovisionings: Pollux 62, Reactive 244, PSM 374.
-- Rolling Horizon with 60-minute lookahead (RH60) approaches Pollux's cost (838, 63 reprovisionings), but replans at every snapshot rather than computing one schedule.
+- Rolling Horizon with 60-minute lookahead (RH60) approaches Pollux's cost, but replans at every snapshot rather than computing one schedule.
 
 **(b) Cumulative cost over the first two hours.**
 - Provisioning costs accumulate between state changes; charged reprovisionings produce upward jumps.
 - Reactive and PSM repeatedly release resources during short service gaps (gray bands) and incur reprovisioning costs when service resumes.
 - Pollux retains resources through these gaps, making 4 charged reprovisionings in this interval compared with 26 (Reactive) and 32 (PSM).
-- Continuing to pay for resources during a short service gap costs less than releasing and reprovisioning them.
+- **Insight:** Continuing to pay for resources during a short service gap can cost less than releasing and reprovisioning them.
 
-`just run pK_calendar`
+`just run calendar_scheduling`
 
 ### Hardware Availability
 
 We compare Castor with provisioning baselines under four hardware configurations, varying from an accelerator-rich fleet (86 small, 29 large across all 24 planes) to a scarce fleet (10 small, 2 large concentrated in 5 planes).
 
-![Hardware availability](images/hardware-availability.png)
+<img src="images/hardware-availability.png" width="500">
 
 **(a) SLO feasibility across hardware configurations.**
 - Castor's advantage increases as accelerators become scarcer and more concentrated.
@@ -175,9 +175,9 @@ We compare Castor with provisioning baselines under four hardware configurations
 **(b) Provisioning cost relative to Castor.**
 - LF matches Castor's feasibility but costs 1.2 to 2.0 times as much across all configurations.
 - Castor is never more expensive than any baseline at jointly served instances.
-- Plane composition and joint search become increasingly important as accelerator access becomes more limited.
+- **Insight:** Plane composition and joint search become increasingly important as accelerator access becomes more limited.
 
-`just run pD_heterogeneity`
+`just run hardware_availability`
 
 ### Orbital Repeatability
 
@@ -192,9 +192,9 @@ We test whether schedule reuse depends on repeat-ground-track orbits by moving t
 - On repeat-track shells, replaying the first-day schedule achieves full SLO attainment on day two.
 - On non-repeat shells, replay drops to 47–51% because visibility intervals shift between days.
 - Recomputing from the predicted second-day geometry restores SLO attainment to the ceiling.
-- Repeat-track shells permit schedule reuse; other shells require Pollux to recompute the schedule as their geometry changes.
+- **Insight:** Repeat-track shells permit schedule reuse, whereas other shells require Pollux to recompute the schedule as their geometry changes.
 
-`just run pP_temporal_validation`
+`just run temporal_validation`
 
 ---
 
@@ -206,14 +206,14 @@ We test whether schedule reuse depends on repeat-ground-track orbits by moving t
 
 We sweep the reprovisioning cost $\lambda$ from 0 to 50 to measure how it controls the trade-off between schedule stability and provisioning cost.
 
-![Reprovisioning cost sensitivity](images/lambda-sensitivity.png)
+<img src="images/lambda-sensitivity.png" width="350">
 
 - Increasing $\lambda$ from 0 to 1 reduces mean reprovisionings from 274 to 84, while resource cost increases from 401 to 474.
 - At the default $\lambda = 5$, Pollux performs 62 reprovisionings at resource cost 527.
 - The schedule stabilizes at approximately 56 reprovisionings beyond $\lambda = 10$, placing the default near the point of diminishing returns.
-- SLO attainment remains 84% for every value of $\lambda$.
+- **Insight:** SLO attainment remains 84% for every value of $\lambda$; the reprovisioning cost controls schedule stability without affecting service quality.
 
-`just run pK_calendar`
+`just run calendar_scheduling`
 
 #### Snapshot Granularity Sensitivity
 
@@ -221,21 +221,21 @@ We vary the number of planning snapshots and replay computed schedules on finer 
 
 *[Results and figures to be added]*
 
-`just run pM_calendar_sensitivity`
+`just run calendar_sensitivity`
 
 ### AoI and Shell Selection
 
 We vary the AoI latitude from $0°$ to $75°$ using identical hardware distributions in both shells, isolating the effect of orbital geometry.
 
-![AoI and shell selection](images/aoi-shell-selection.png)
+<img src="images/aoi-shell-selection.png" width="400">
 
 - Allowing Castor to select either shell serves 93–100% of instances across all latitudes.
 - Star alone serves 75% below $60°$ and reaches 100% at $75°$ (near-polar orbit covers high latitudes).
 - Delta alone serves 83–95% up to $60°$ but drops to 0% at $75°$ (inclination caps coverage at $53°$).
 - Provisioning cost remains between 16 and 21 units across latitudes.
-- The shells provide complementary geographic availability: Star covers polar regions, Delta covers lower latitudes more densely. Castor selects one shell per provisioning state.
+- **Insight:** The shells provide complementary geographic availability — Star covers polar regions, Delta covers lower latitudes more densely — and Castor selects one shell per provisioning state.
 
-`just run pBC_aoi_portfolio`
+`just run aoi_portfolio`
 
 ### Scalability
 
@@ -243,24 +243,10 @@ We vary the AoI latitude from $0°$ to $75°$ using identical hardware distribut
 
 ---
 
-## Validation and Other Experiments
-
-| Experiment | Description |
-|------------|-------------|
-| `p0_sanity_gate` | Quick correctness gate for the provisioning model |
-| `toy` | Harness smoke test |
-| `pE_time` | Planning time characterization over one full cycle |
-| `pG_pooling_ablation` | Plane-pooled vs satellite-level resource accounting |
-| `pH_profile_sensitivity` | Execution profile perturbation (+/- 20% noise, 20 draws) |
-| `pI_candidate_ablation` | Candidate set restriction: verification of lossless pruning |
-| `pJ_plan_export` | Multi-plane plan inspection and diagnostics |
-| `pL_scarcity` | Resource scarcity: Star hub planes swept from 0 to 12 |
-| `pQ_hyperdrive_adapter` | HyperDrive adapted baseline comparison |
-
 ## Running an Experiment
 
 ```bash
-just run <experiment>     # e.g., just run pK_calendar
+just run <experiment>     # e.g., just run calendar_scheduling
 ```
 
 Each run creates `results/<experiment>/<timestamp>/` containing the frozen configuration, git commit, hardware manifest, and experiment-specific outputs (CSV/JSON).

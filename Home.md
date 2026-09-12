@@ -6,16 +6,16 @@ Clockwork is a planning framework for provisioning compound AI workflows on LEO 
 
 ## Algorithms
 
-- **[Castor](Castor)** — per-snapshot provisioning via layered Pareto label search. Given a constellation snapshot, a compound AI workflow, and a latency SLO, Castor finds the minimum-cost feasible provisioning state.
-- **[Pollux](Pollux)** — cyclic schedule construction via dynamic programming. Pollux connects Castor's candidate states across time, exploiting the repeating orbital cycle to minimize total scheduling cost.
+- **[Castor](Castor)** — per-snapshot provisioning. Castor jointly selects component placements and active planes for a constellation snapshot, searching a layered provisioning graph with dominance and bound pruning to find the minimum-cost feasible state.
+- **[Pollux](Pollux)** — cyclic schedule construction. Pollux connects Castor's candidate states across constellation snapshots into a cyclic provisioning schedule using dynamic programming, accounting for both provisioning and reprovisioning costs.
 
 ## Documentation
 
 | Page | Contents |
 |------|----------|
 | [System Model](System-Model) | Full standalone reference: orbital substrate, service model, provisioning state, feasibility, cost, cyclic schedule |
-| [Castor](Castor) | Per-snapshot provisioning algorithm, label search, complexity analysis |
+| [Castor](Castor) | Per-snapshot provisioning algorithm, dominance and bound pruning, complexity analysis |
 | [Pollux](Pollux) | Cyclic scheduling algorithm, DP formulation, complexity analysis |
 | [Experiments](Experiments) | All experiments with descriptions, configurations, and paper references |
 | [Reproducibility](Reproducibility) | Installation, running experiments, understanding outputs |
-| [HyperDrive Baseline](HyperDrive-Baseline) | Step-by-step adaptation of the HyperDrive placement policy and fidelity checks |
+| [HyperDrive Baseline](HyperDrive-Baseline) | Adapted HyperDrive placement policy, fidelity checks, and interpretation |
