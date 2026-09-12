@@ -22,8 +22,6 @@ $$u(t) = u_0 + n t$$
 
 where $u_0$ is the argument of latitude at epoch ($t = 0$).
 
-> **Suggested figure:** A single circular orbit around Earth. Show the orbital plane, the satellite at position $\mathbf{r}(t)$, the argument of latitude $u$ measured from the ascending node, the inclination $i$ relative to the equatorial plane, and the RAAN $\Omega$ measured in the equatorial plane from the vernal equinox.
-
 ### 1.2 Position in the Inertial Frame
 
 The satellite's position vector $\mathbf{r}(t)$ in the Earth-centered inertial (ECI) frame is determined by its argument of latitude $u$, the right ascension of the ascending node $\Omega$, and the orbital inclination $i$:
@@ -66,8 +64,6 @@ Adjacent satellites in a plane are connected by inter-satellite links (ISLs), fo
 
 $$d_\mathrm{intra} = 2a \sin\left(\frac{\pi}{N_y}\right)$$
 
-> **Suggested figure:** A single orbital plane as a ring of $N_y$ satellites. Show the intra-plane ISL links forming a ring, label two adjacent satellites with the chord distance $d_\mathrm{intra}$, and indicate the argument of latitude spacing $2\pi / N_y$.
-
 **Code:** `src/substrate/walker.py` — `Walker.intra_plane_hop_km()`.
 
 ## 3. The Constellation
@@ -99,8 +95,6 @@ $$d_\mathrm{inter} = 2a \sin\left(\frac{\Delta\Omega}{2}\right), \qquad \Delta\O
 **Delta topology:** wraps around (torus). No seam.
 
 Each satellite thus has four ISL neighbors: two intra-plane and two inter-plane (except at the Star seam).
-
-> **Suggested figure:** Side-by-side comparison of Star and Delta topologies. Star as a cylinder with the seam marked between the first and last plane. Delta as a torus with full wrap. Show the +Grid link pattern on both. Highlight a cross-seam path on the Star to illustrate the detour.
 
 ### 3.4 ISL Propagation
 
@@ -145,8 +139,6 @@ The elevation of satellite $s$ above the ground point's local horizon:
 $$\varepsilon = \arcsin\left(\frac{\mathbf{d} \cdot \hat{\mathbf{u}}}{|\mathbf{d}|}\right)$$
 
 where $\mathbf{d} = \mathbf{r}_s^\mathrm{ECEF} - \mathbf{g}$ is the ground-to-satellite vector and $\hat{\mathbf{u}} = \mathbf{g}/|\mathbf{g}|$ is the local up direction (radial from Earth's center).
-
-> **Suggested figure:** Cross-section showing the AoI ground point, the local horizon, the elevation angle $\varepsilon$ to a satellite, the slant range $|\mathbf{d}|$, and the minimum elevation cone at $\varepsilon_\mathrm{min}$.
 
 ### 4.3 Visible Set and Access Latency
 
@@ -216,8 +208,6 @@ $$q = (k, \pi, \mathcal{Y}), \qquad \pi : \mathcal{C} \to \mathcal{S}_k, \qquad 
 - $k$: shell
 - $\pi$: component-to-satellite mapping ($s_i = \pi(c_i)$)
 - $\mathcal{Y}$: set of active planes
-
-> **Suggested figure:** A provisioning state diagram. Show a chain of components $c_1 \to c_2 \to c_3$ placed on satellites across two orbital planes, with an ingress satellite $s_0$ receiving the image and an egress satellite $s_{m+1}$ delivering the result to the ground. Label the ISL hops, transfer latencies, and access latency.
 
 ### 6.2 Provisioning Cost Rate (Eq. 2)
 
@@ -386,9 +376,9 @@ All constants are defined in `constants/constants.yaml` with provenance tags.
 | $T$ (cycle) | `lab/cycle.py` | `cycle_s()` |
 | $t_j$ (epochs) | `lab/cycle.py` | `epochs()` |
 | $h$ (repeat-track) | `lab/cycle.py` | `repeat_track_altitude_km()` |
-| $q = (k, \pi, \mathcal{Y})$ | `lab/calendar.py` | `State(compute, planes)` |
-| $C(q)$ | `lab/calendar.py` | `rate_of()` |
-| $L_t$ | `lab/placement.py` | `evaluate()` |
+| $q = (k, \pi, \mathcal{Y})$ | `lab/pollux.py` | `State(compute, planes)` |
+| $C(q)$ | `lab/pollux.py` | `rate_of()` |
+| $L_t$ | `lab/service.py` | `evaluate()` |
 | $\ell_i(\tau)$ | `lab/profiles.py` | `exec_ms_per_image()` |
-| $R(q, q')$ | `lab/calendar.py` | `is_reprovision()` |
-| $\Gamma$ | `lab/calendar.py` | `Calendar` |
+| $R(q, q')$ | `lab/pollux.py` | `is_reprovision()` |
+| $\Gamma$ | `lab/pollux.py` | `Calendar` |

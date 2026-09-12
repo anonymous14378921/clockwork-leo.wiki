@@ -16,7 +16,7 @@ Key properties:
 
 ## Implementation
 
-The primary implementation is in `src/lab/calendar.py`, which includes:
+The primary implementation is in `src/lab/pollux.py`, which includes:
 
 | Component | Description |
 |-----------|-------------|

@@ -19,8 +19,8 @@ The search returns one minimum-cost feasible state and, optionally, alternatives
 
 | Module | Role |
 |--------|------|
-| `src/lab/provision_label.py` | Primary: layered Pareto label search |
-| `src/lab/provision_milp.py` | Oracle: exact MILP formulation for validation |
+| `src/lab/castor.py` | Primary: layered Pareto label search |
+| `src/lab/service.py` | Shared types, plan evaluator, instance helpers |
 | `src/lab/provision_baselines.py` | Baselines: single-plane, greedy, latency-first, HyperDrive adapter |
 | `src/lab/screening.py` | Shell screening bound |
 
