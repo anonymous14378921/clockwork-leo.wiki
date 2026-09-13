@@ -1,6 +1,6 @@
 # Clockwork
 
-**Scheduling Compound AI Workflows in Space Data Centers**
+**Scheduling Compound AI System in Space Data Centers**
 
 Clockwork is a planning framework for provisioning compound AI workflows on LEO satellite constellations under end-to-end latency SLOs. It uses predicted orbital geometry to plan provisioning decisions across constellation snapshots, jointly optimizing plane activation, component placement, and reprovisioning cost over time.
 
