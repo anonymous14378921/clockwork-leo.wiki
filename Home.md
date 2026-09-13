@@ -12,7 +12,7 @@ This companion wiki provides the full technical documentation for the Clockwork 
 
 ### 1. Full System Model
 
-The [System Model](System-Model) page is a standalone reference for the complete Clockwork formalization. It builds from first principles — a single satellite's orbital mechanics through to the cyclic provisioning schedule — covering:
+The [1. System Model](System-Model) page is a standalone reference for the complete Clockwork formalization. It builds from first principles — a single satellite's orbital mechanics through to the cyclic provisioning schedule — covering:
 
 - Satellite position equations, Earth rotation, and ground subpoint computation
 - Walker Star and Delta constellation topologies and +Grid ISL construction
@@ -24,14 +24,14 @@ A reader can understand and reimplement the full model from this document alone.
 
 ### 2. Algorithms and Complexity Analysis
 
-The [Castor](Castor) and [Pollux](Pollux) pages document the two algorithms with their full pseudocode and complexity analysis — content that was cut from the paper for space:
+The [2. Castor](Castor) and [Pollux](Pollux) pages document the two algorithms with their full pseudocode and complexity analysis — content that was cut from the paper for space:
 
-- **[Castor](Castor):** Per-snapshot provisioning via layered graph search with dominance and bound pruning. Complexity: $O(mn^2B^2)$ dominance comparisons, $O(mnB)$ memory.
-- **[Pollux](Pollux):** Cyclic schedule construction via two-pass dynamic programming over the candidate pool. Complexity: $O(NMH)$ time, $O(NM)$ memory.
+- **[2. Castor](Castor):** Per-snapshot provisioning via layered graph search with dominance and bound pruning. Complexity: $O(mn^2B^2)$ dominance comparisons, $O(mnB)$ memory.
+- **[3. Pollux](Pollux):** Cyclic schedule construction via two-pass dynamic programming over the candidate pool. Complexity: $O(NMH)$ time, $O(NM)$ memory.
 
 ### 3. Experiments — Including Additional Results Beyond the Paper
 
-The [Experiments](Experiments) page presents the full experimental setup with a literal snapshot trace, all paper experiments with figures and findings, and **supplementary experiments not included in the paper:**
+The [4. Experiments](Experiments) page presents the full experimental setup with a literal snapshot trace, all paper experiments with figures and findings, and **supplementary experiments not included in the paper:**
 
 - **Reprovisioning cost sensitivity:** how $\lambda$ controls schedule stability
 - **Snapshot granularity sensitivity:** planning resolution vs. inter-snapshot attainment loss
